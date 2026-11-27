@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import MuleGraphView from './MuleGraphView.jsx';
 
 const API_BASE = '';
 
@@ -7,6 +8,7 @@ export default function App() {
   const [scenarios, setScenarios] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [payloadText, setPayloadText] = useState('');
+  const [activePayload, setActivePayload] = useState(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [actionFeedback, setActionFeedback] = useState(null);
@@ -27,6 +29,7 @@ export default function App() {
   async function runScenario(scenario) {
     setSelectedId(scenario.id);
     setPayloadText(JSON.stringify(scenario.payload, null, 2));
+    setActivePayload(scenario.payload);
     setActionFeedback(null);
     setError(null);
     setLoading(true);
@@ -34,7 +37,7 @@ export default function App() {
       const resp = await fetch(`${API_BASE}/api/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scenario_id: scenario.id }),
+        body: JSON.stringify({ scenario_id: scenario.id, payload: scenario.payload }),
       });
       const data = await resp.json();
       setResult(data);
@@ -51,6 +54,7 @@ export default function App() {
     setLoading(true);
     try {
       const parsed = JSON.parse(payloadText);
+      setActivePayload(parsed);
       const resp = await fetch(`${API_BASE}/api/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -264,6 +268,9 @@ export default function App() {
                   )}
                 </div>
               )}
+
+              {/* Obsidian-Style Fraud & Agent Network Graph */}
+              <MuleGraphView result={result} payload={activePayload} />
 
               {/* Live Observability Trace */}
               <div>
