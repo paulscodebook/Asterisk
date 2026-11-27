@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FIU-IND Suspicious Transaction Report (STR) Draft",
+  "type": "object",
+  "required": [
+    "report_id",
+    "reporting_entity_id",
+    "regulation",
+    "filing_deadline_days",
+    "priority",
+    "primary_account_id",
+    "customer_id",
+    "total_suspicious_amount_inr",
+    "red_flag_indicators",
+    "grounds_of_suspicion",
+    "recommended_containment",
+    "hitl_approval_required",
+    "verified_math_evidence"
+  ],
+  "properties": {
+    "report_id": {
+      "type": "string",
+      "description": "Unique STR draft identifier, e.g. STR-IND-2026-0001"
+    },
+    "reporting_entity_id": {
+      "type": "string",
+      "default": "FIU-IND-RE-ASTERISK-001"
+    },
+    "regulation": {
+      "type": "string",
+      "default": "PMLA 2002 Rule 8(2) / RBI Master Directions on Fraud Risk Management"
+    },
+    "filing_deadline_days": {
+      "type": "integer",
+      "default": 7
+    },
+    "priority": {
+      "type": "string",
+      "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    },
+    "primary_account_id": {
+      "type": "string"
+    },
+    "customer_id": {
+      "type": "string"
+    },
+    "linked_accounts": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "total_suspicious_amount_inr": {
+      "type": "number"
+    },
+    "red_flag_indicators": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "grounds_of_suspicion": {
+      "type": "string"
+    },
+    "recommended_containment": {
+      "type": "string",
+      "enum": ["ALLOW", "AP2_BIOMETRIC_STEP_UP", "PENDING_HITL_FREEZE", "AUTO_FREEZE_EXECUTED", "SECURITY_BLOCK"]
+    },
+    "hitl_approval_required": {
+      "type": "boolean"
+    },
+    "verified_math_evidence": {
+      "type": "object"
+    }
+  }
+}
