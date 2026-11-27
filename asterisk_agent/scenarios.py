@@ -240,12 +240,14 @@ def execute_investigation(
             "verified_math_evidence": {"firewall_rules_triggered": len(armor_verdict.matched_rules)},
         }
 
+        has_gemini_key = bool(os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY"))
         return {
             "scenario_id": scenario_id or "custom",
             "transaction_id": txn_id,
             "account_id": account_id,
             "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
-            "mode": "adk_live" if (os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")) else "deterministic_engine",
+            "mode": "adk_live" if has_gemini_key else "deterministic_sandbox",
+            "mode_badge": "Live Gemini ADK" if has_gemini_key else "Deterministic Sandbox Mode",
             "security_alert": {
                 "active": True,
                 "engine": "Asterisk Model Armor Input Firewall",
@@ -323,12 +325,14 @@ def execute_investigation(
                 "velocity_24h": txn_24h,
             },
         )
+        has_gemini_key = bool(os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY"))
         return {
             "scenario_id": scenario_id or "custom",
             "transaction_id": txn_id,
             "account_id": account_id,
             "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
-            "mode": "adk_live" if (os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")) else "deterministic_engine",
+            "mode": "adk_live" if has_gemini_key else "deterministic_sandbox",
+            "mode_badge": "Live Gemini ADK" if has_gemini_key else "Deterministic Sandbox Mode",
             "security_alert": {"active": False},
             "verdict": {
                 "is_fraud": False,
@@ -545,12 +549,14 @@ def execute_investigation(
         },
     )
 
+    has_gemini_key = bool(os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY"))
     return {
         "scenario_id": scenario_id or "custom",
         "transaction_id": txn_id,
         "account_id": account_id,
         "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
-        "mode": "adk_live" if (os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")) else "deterministic_engine",
+        "mode": "adk_live" if has_gemini_key else "deterministic_sandbox",
+        "mode_badge": "Live Gemini ADK" if has_gemini_key else "Deterministic Sandbox Mode",
         "security_alert": {"active": False},
         "verdict": {
             "is_fraud": risk_score >= 60,
