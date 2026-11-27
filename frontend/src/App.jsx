@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import MuleGraphView from './MuleGraphView.jsx';
+import React, { useEffect, useRef, useState } from 'react';
+import ScrollGraphCanvas from './ScrollGraphCanvas.jsx';
+import TitaniumHero from './TitaniumHero.jsx';
 
 const API_BASE = '';
 
 export default function App() {
+  const consoleRef = useRef(null);
   const [health, setHealth] = useState(null);
   const [scenarios, setScenarios] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
@@ -92,9 +94,15 @@ export default function App() {
 
   const card = result?.a2ui_card;
 
+  function scrollToConsole() {
+    consoleRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }
+
   return (
-    <div className="app-shell">
-      <header className="topbar">
+    <>
+      <TitaniumHero onEnterConsole={scrollToConsole} />
+      <div className="app-shell" ref={consoleRef}>
+        <header className="topbar">
         <div className="brand">
           <div className="brand-mark">*</div>
           <div>
@@ -181,14 +189,17 @@ export default function App() {
             </div>
           )}
 
+          {/* Always-live Ambient Dust -> Obsidian Threat Spotlight Graph */}
+          <ScrollGraphCanvas result={result} payload={activePayload} />
+
           {!result && !loading && (
             <div className="empty-state">
               <div>
                 <h2 style={{ marginBottom: 8, color: '#e6edf7' }}>Select a Red Team Scenario to Begin</h2>
                 <p>
-                  Trigger Scenarios A–D on the left to observe live Model Armor blocking,
-                  ADK multi-agent delegation, deterministic Python skill verification, and
-                  interactive A2UI compliance containment.
+                  Trigger Scenarios A–D on the left to illuminate the live threat subgraph,
+                  observe Model Armor blocking, ADK multi-agent delegation, deterministic Python
+                  skill verification, and interactive A2UI compliance containment.
                 </p>
               </div>
             </div>
@@ -269,9 +280,6 @@ export default function App() {
                 </div>
               )}
 
-              {/* Obsidian-Style Fraud & Agent Network Graph */}
-              <MuleGraphView result={result} payload={activePayload} />
-
               {/* Live Observability Trace */}
               <div>
                 <h3 style={{ fontSize: 13, marginBottom: 8, color: '#7dd3fc', textTransform: 'uppercase' }}>
@@ -307,6 +315,7 @@ export default function App() {
           )}
         </section>
       </main>
-    </div>
+      </div>
+    </>
   );
 }
