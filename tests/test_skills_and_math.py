@@ -19,8 +19,14 @@ from pathlib import Path
 from google.adk.skills import load_skill_from_dir
 
 from asterisk_agent.guardrails import inspect_payload, inspect_text
-from asterisk_agent.mcp_banking_server import freeze_account_impl, request_ap2_step_up_impl
+from asterisk_agent.live_voice import animate_transaction_flow, execute_containment_action
+from asterisk_agent.mcp_banking_server import (
+    freeze_account_impl,
+    request_ap2_step_up_impl,
+    resolve_entity_strict,
+)
 from asterisk_agent.scenarios import DEMO_SCENARIOS, execute_investigation
+from asterisk_agent.server import AnalyzeRequest, analyze
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = REPO_ROOT / "asterisk_agent" / "skills"
@@ -170,3 +176,37 @@ def test_end_to_end_demo_scenarios():
     res_d = execute_investigation(DEMO_SCENARIOS["scenario_d"]["payload"], "scenario_d")
     assert res_d["security_alert"]["active"] is True
     assert res_d["verdict"]["decision"] == "BLOCKED_BY_MODEL_ARMOR"
+
+
+def test_zero_fabrication_unknown_entities():
+    # Unknown transaction ID and unknown document ID must NEVER fabricate records
+    for unknown_id in ("TXN_999999", "DOC_UNKNOWN_123"):
+        res = resolve_entity_strict(unknown_id)
+        assert res["found"] is False
+        assert res["status"] == "NOT_AVAILABLE"
+        assert "not available" in res["agent_summary"].lower()
+        assert "amount_inr" not in res
+        assert "str_draft" not in res
+        assert "risk_score" not in res
+
+        api_res = analyze(AnalyzeRequest(entity_id=unknown_id))
+        assert api_res["found"] is False
+        assert api_res["status"] == "NOT_AVAILABLE"
+        assert "not available" in api_res["agent_summary"].lower()
+        assert api_res["str_draft"] is None
+        assert api_res["verified_math"] is None
+        assert api_res["verdict"] is None
+        assert api_res["a2ui_card"] is None
+
+        voice_res = animate_transaction_flow(unknown_id)
+        assert isinstance(voice_res, str)
+        assert voice_res.startswith("NOT_AVAILABLE:")
+        assert unknown_id in voice_res
+
+    containment_res = execute_containment_action("freeze_account", "ACC_UNKNOWN_999")
+    assert isinstance(containment_res, str)
+    assert containment_res.startswith("NOT_AVAILABLE:")
+
+    # Valid canonical and deterministic graph records must still resolve cleanly
+    for valid_id in ("TXN_000255", "TXN_000001", "TXN_MULE_480000", "DOC_STMT_40488", "ACC_MULE_881", "CUST_00071"):
+        assert resolve_entity_strict(valid_id)["found"] is True

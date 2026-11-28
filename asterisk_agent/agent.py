@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any, List
 
+from dotenv import load_dotenv
 from google.adk.agents import LlmAgent
 from google.adk.planners import BuiltInPlanner
 from google.adk.skills import load_skill_from_dir
@@ -30,12 +31,20 @@ from mcp import StdioServerParameters
 from .guardrails import model_armor_before_model_callback
 
 PACKAGE_DIR = Path(__file__).resolve().parent
+REPO_ROOT = PACKAGE_DIR.parent
 SKILLS_DIR = PACKAGE_DIR / "skills"
 MCP_SERVER_SCRIPT = PACKAGE_DIR / "mcp_banking_server.py"
 
-# Model selection (configurable via env, defaulting to Gemini Platform models)
-FAST_TRIAGE_MODEL = os.environ.get("ASTERISK_TRIAGE_MODEL", "gemini-flash-latest")
-PRO_INVESTIGATOR_MODEL = os.environ.get("ASTERISK_PRO_MODEL", "gemini-3.1-pro-preview")
+# Load local .env and normalize GEMINI_API_KEY <-> GOOGLE_API_KEY for ADK + google-genai
+load_dotenv(REPO_ROOT / ".env", override=False)
+_env_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+if _env_key:
+    os.environ["GEMINI_API_KEY"] = _env_key
+    os.environ["GOOGLE_API_KEY"] = _env_key
+
+# Model selection (configurable via env, defaulting to current Gemini Platform models)
+FAST_TRIAGE_MODEL = os.environ.get("ASTERISK_TRIAGE_MODEL", "gemini-3.5-flash-lite")
+PRO_INVESTIGATOR_MODEL = os.environ.get("ASTERISK_PRO_MODEL", "gemini-3.8-flash")
 
 
 def load_asterisk_skills() -> List[Any]:
@@ -157,6 +166,14 @@ Mandatory governance rules:
 
 # ─── Root Coordinator Agent (ADK Entrypoint) ─────────────────────────────────
 
+STRICT_GROUNDING_RULE = (
+    "CRITICAL GROUNDING RULE: Never invent, guess, or extrapolate transaction IDs, "
+    "account balances, document contents, or customer records. Only report facts "
+    "returned by your database/MCP lookup tools. If a tool returns NOT_AVAILABLE "
+    "or found=false, state clearly and directly: 'That record/document is not "
+    "available in the database' and do not generate an STR or risk score."
+)
+
 root_agent = LlmAgent(
     name="asterisk_orchestrator",
     model=FAST_TRIAGE_MODEL,
@@ -165,7 +182,8 @@ root_agent = LlmAgent(
         "Coordinates fast triage, deep forensic investigation, deterministic math "
         "verification, and RBI/FIU-IND compliance containment."
     ),
-    instruction="""You are the Asterisk Autonomous Banking Fraud Orchestrator.
+    instruction=f"""You are the Asterisk Autonomous Banking Fraud Orchestrator.
+{STRICT_GROUNDING_RULE}
 Route every incoming banking transaction, dispute, or KYC audit request cleanly:
 1. First delegate to `triage_sentinel` for sub-second risk screening.
 2. If `triage_sentinel` clears the transaction as routine low-risk, return the clearance summary immediately.

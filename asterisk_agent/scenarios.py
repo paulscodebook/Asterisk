@@ -163,6 +163,50 @@ def _load_str_template_meta() -> Dict[str, Any]:
         return json.load(f)
 
 
+def _run_live_gemini_reasoning(
+    payload: Dict[str, Any],
+    verified_math: Optional[Dict[str, Any]],
+    deterministic_summary: str,
+) -> Optional[Dict[str, str]]:
+    """
+    When GEMINI_API_KEY / GOOGLE_API_KEY is configured, invoke live Gemini
+    for contextual forensic/compliance reasoning grounded in verified math.
+    Gracefully returns None on network/quota/model fallback so Sandbox mode never fails.
+    """
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if not api_key:
+        return None
+    try:
+        from google import genai
+
+        client = genai.Client(api_key=api_key)
+        prompt = (
+            "You are Asterisk's Autonomous Banking Fraud & Compliance Investigator (Indian Banking / RBI / FIU-IND). "
+            "Provide a crisp, formal 2-sentence forensic risk assessment grounded ONLY in the facts below. "
+            "Do not invent numbers; cite the exact verified math figures if provided.\n\n"
+            f"Event Payload: {json.dumps(payload, default=str)[:900]}\n"
+            f"Verified Deterministic Math: {json.dumps(verified_math, default=str)[:500] if verified_math else 'None'}\n"
+            f"Baseline Rule Summary: {deterministic_summary}"
+        )
+        candidate_models = [
+            os.environ.get("ASTERISK_PRO_MODEL", "gemini-3.8-flash"),
+            "gemini-3.6-flash",
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+        ]
+        for model_name in candidate_models:
+            try:
+                resp = client.models.generate_content(model=model_name, contents=prompt)
+                text = (getattr(resp, "text", None) or "").strip()
+                if text:
+                    return {"model": model_name, "reasoning": text}
+            except Exception:
+                continue
+    except Exception:
+        return None
+    return None
+
+
 def execute_investigation(
     payload: Dict[str, Any],
     scenario_id: Optional[str] = None,
@@ -549,14 +593,31 @@ def execute_investigation(
         },
     )
 
+    # Optional live Gemini ADK contextual reasoning (when AI Studio key is configured)
+    live_reasoning = _run_live_gemini_reasoning(
+        payload=payload,
+        verified_math=verified_math,
+        deterministic_summary=grounds,
+    )
+    if live_reasoning:
+        grounds = live_reasoning["reasoning"]
+        str_draft["grounds_of_suspicion"] = grounds
+        add_trace(
+            stage="AGENT",
+            actor=f"gemini_live_adk ({live_reasoning['model']})",
+            action=f"Synthesized live forensic & RBI compliance reasoning via {live_reasoning['model']}",
+            status="completed",
+            detail={"model": live_reasoning["model"], "reasoning": grounds},
+        )
+
     has_gemini_key = bool(os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY"))
     return {
         "scenario_id": scenario_id or "custom",
         "transaction_id": txn_id,
         "account_id": account_id,
         "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
-        "mode": "adk_live" if has_gemini_key else "deterministic_sandbox",
-        "mode_badge": "Live Gemini ADK" if has_gemini_key else "Deterministic Sandbox Mode",
+        "mode": "adk_live" if (has_gemini_key and live_reasoning) else "deterministic_sandbox",
+        "mode_badge": "Gemini Live ADK" if (has_gemini_key and live_reasoning) else "Deterministic Sandbox Mode",
         "security_alert": {"active": False},
         "verdict": {
             "is_fraud": risk_score >= 60,

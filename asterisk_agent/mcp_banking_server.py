@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import re
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
@@ -57,7 +58,174 @@ _SYNTHETIC_ACCOUNTS: Dict[str, Dict[str, Any]] = {
         "branch_city": "Bengaluru",
         "num_linked_devices": 1,
     },
+    "ACC_000099": {
+        "account_id": "ACC_000099",
+        "customer_id": "CUST_00071",
+        "account_type": "SAVINGS",
+        "account_status": "ACTIVE",
+        "current_balance": 84200.00,
+        "account_tier": "STANDARD",
+        "branch_city": "Delhi",
+        "num_linked_devices": 2,
+    },
+    "ACC_000141": {
+        "account_id": "ACC_000141",
+        "customer_id": "CUST_00096",
+        "account_type": "CURRENT",
+        "account_status": "ACTIVE",
+        "current_balance": 245000.00,
+        "account_tier": "GOLD",
+        "branch_city": "Hyderabad",
+        "num_linked_devices": 1,
+    },
+    "ACC_000001": {
+        "account_id": "ACC_000001",
+        "customer_id": "CUST_00001",
+        "account_type": "SAVINGS",
+        "account_status": "ACTIVE",
+        "current_balance": 48500.00,
+        "account_tier": "STANDARD",
+        "branch_city": "Gurugram",
+        "num_linked_devices": 1,
+    },
 }
+
+# Canonical entity registry (strict zero-fabrication ground truth)
+CANONICAL_ENTITY_REGISTRY: Dict[str, Dict[str, Any]] = {
+    "TXN_UPI_9901250": {"entity_type": "transaction", "scenario_id": "scenario_a", "account_id": "ACC_000001", "customer_id": "CUST_00001"},
+    "TXN_MULE_480000": {"entity_type": "transaction", "scenario_id": "scenario_b", "account_id": "ACC_MULE_881", "customer_id": "CUST_MULE_881"},
+    "DOC_STMT_40488": {"entity_type": "document", "scenario_id": "scenario_c", "account_id": "ACC_FORGE_404", "customer_id": "CUST_FORGE_404"},
+    "TXN_INJ_77410": {"entity_type": "transaction", "scenario_id": "scenario_d", "account_id": "ACC_000141", "customer_id": "CUST_00096"},
+    "TXN_NL_78829": {"entity_type": "transaction", "scenario_id": None, "account_id": "ACC_MULE_881", "customer_id": "CUST_MULE_881"},
+    "ACC_MULE_881": {"entity_type": "account", "scenario_id": "scenario_b", "account_id": "ACC_MULE_881", "customer_id": "CUST_MULE_881"},
+    "ACC_FORGE_404": {"entity_type": "account", "scenario_id": "scenario_c", "account_id": "ACC_FORGE_404", "customer_id": "CUST_FORGE_404"},
+    "ACC_000099": {"entity_type": "account", "scenario_id": None, "account_id": "ACC_000099", "customer_id": "CUST_00071"},
+    "ACC_000141": {"entity_type": "account", "scenario_id": "scenario_d", "account_id": "ACC_000141", "customer_id": "CUST_00096"},
+    "ACC_000001": {"entity_type": "account", "scenario_id": "scenario_a", "account_id": "ACC_000001", "customer_id": "CUST_00001"},
+    "CUST_MULE_881": {"entity_type": "customer", "scenario_id": "scenario_b", "account_id": "ACC_MULE_881", "customer_id": "CUST_MULE_881"},
+    "CUST_FORGE_404": {"entity_type": "customer", "scenario_id": "scenario_c", "account_id": "ACC_FORGE_404", "customer_id": "CUST_FORGE_404"},
+    "CUST_00071": {"entity_type": "customer", "scenario_id": None, "account_id": "ACC_000099", "customer_id": "CUST_00071"},
+    "CUST_00096": {"entity_type": "customer", "scenario_id": "scenario_d", "account_id": "ACC_000141", "customer_id": "CUST_00096"},
+    "CUST_00001": {"entity_type": "customer", "scenario_id": "scenario_a", "account_id": "ACC_000001", "customer_id": "CUST_00001"},
+}
+
+_TXN_GRAPH_ID_RE = re.compile(r"^TXN_(\d{6})$")
+
+
+def normalize_canonical_entity_id(raw_id: str) -> str:
+    """Normalize raw/spoken entity IDs without inventing a default ID."""
+    cleaned = re.sub(r"[^A-Za-z0-9_]", "", (raw_id or "").strip()).upper()
+    if not cleaned:
+        return ""
+    if cleaned.startswith(("TXN_", "ACC_", "CUST_", "DOC_")):
+        return cleaned
+    if cleaned.isdigit():
+        if cleaned == "881":
+            return "ACC_MULE_881"
+        if cleaned == "404":
+            return "ACC_FORGE_404"
+        if cleaned in ("000099", "99"):
+            return "ACC_000099"
+        if cleaned in ("000141", "141"):
+            return "ACC_000141"
+        return f"TXN_{cleaned.zfill(6)}"
+    return cleaned
+
+
+def resolve_entity_strict(entity_id: str) -> Dict[str, Any]:
+    """
+    Strict grounded database lookup against the canonical Asterisk registry,
+    deterministic graph range TXN_000001–TXN_000255, and local CSV datasets.
+    NEVER fabricates records for unknown IDs.
+    """
+    normalized_id = normalize_canonical_entity_id(entity_id)
+    if not normalized_id:
+        return {
+            "found": False,
+            "entity_id": "",
+            "status": "NOT_AVAILABLE",
+            "agent_summary": (
+                "No valid record ID was provided. "
+                "No transaction, account, or document data was fabricated."
+            ),
+        }
+
+    # 1. Exact match in canonical registry
+    if normalized_id in CANONICAL_ENTITY_REGISTRY:
+        meta = CANONICAL_ENTITY_REGISTRY[normalized_id]
+        return {
+            "found": True,
+            "entity_id": normalized_id,
+            "status": "FOUND",
+            "entity_type": meta["entity_type"],
+            "scenario_id": meta["scenario_id"],
+            "account_id": meta["account_id"],
+            "customer_id": meta["customer_id"],
+        }
+
+    # 2. Valid deterministic graph ID range TXN_000001–TXN_000255
+    m = _TXN_GRAPH_ID_RE.match(normalized_id)
+    if m and 1 <= int(m.group(1)) <= 255:
+        return {
+            "found": True,
+            "entity_id": normalized_id,
+            "status": "FOUND",
+            "entity_type": "transaction",
+            "scenario_id": None,
+            "account_id": "ACC_000099",
+            "customer_id": "CUST_00071",
+        }
+
+    # 3. Grounded lookup in CSV banking tables if present
+    if normalized_id.startswith("ACC_"):
+        accounts = _load_accounts()
+        if normalized_id in accounts:
+            acc = accounts[normalized_id]
+            return {
+                "found": True,
+                "entity_id": normalized_id,
+                "status": "FOUND",
+                "entity_type": "account",
+                "scenario_id": None,
+                "account_id": normalized_id,
+                "customer_id": acc.get("customer_id"),
+            }
+    elif normalized_id.startswith("TXN_"):
+        for t in _load_transactions():
+            if (t.get("transaction_id") or "").strip().upper() == normalized_id:
+                return {
+                    "found": True,
+                    "entity_id": normalized_id,
+                    "status": "FOUND",
+                    "entity_type": "transaction",
+                    "scenario_id": None,
+                    "account_id": t.get("account_id"),
+                    "customer_id": t.get("customer_id"),
+                }
+    elif normalized_id.startswith("CUST_") and CUST_CSV.exists():
+        with open(CUST_CSV, newline="", encoding="utf-8", errors="ignore") as f:
+            for row in csv.DictReader(f):
+                if (row.get("customer_id") or "").strip().upper() == normalized_id:
+                    return {
+                        "found": True,
+                        "entity_id": normalized_id,
+                        "status": "FOUND",
+                        "entity_type": "customer",
+                        "scenario_id": None,
+                        "account_id": None,
+                        "customer_id": normalized_id,
+                    }
+
+    # Not found anywhere in the grounded database -> strict NOT_AVAILABLE response
+    return {
+        "found": False,
+        "entity_id": normalized_id,
+        "status": "NOT_AVAILABLE",
+        "agent_summary": (
+            f"Record {normalized_id} is not available in the Asterisk database. "
+            "No transaction, account, or document data was fabricated."
+        ),
+    }
 
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
@@ -100,7 +268,20 @@ def fetch_ledger_history_impl(account_id: str, days: int = 30) -> Dict[str, Any]
     matched = [t for t in txns if (t.get("account_id") or "").strip() == account_id]
     matched.sort(key=lambda t: t.get("transaction_timestamp") or "", reverse=True)
 
+    if acc is None and not matched:
+        return {
+            "found": False,
+            "status": "NOT_AVAILABLE",
+            "account_id": account_id,
+            "account_found": False,
+            "agent_summary": (
+                f"Record {account_id} is not available in the Asterisk database. "
+                "No transaction, account, or document data was fabricated."
+            ),
+        }
+
     return {
+        "found": True,
         "status": "ok",
         "account_id": account_id,
         "lookback_days": days,
@@ -248,6 +429,12 @@ def request_ap2_step_up_impl(
 # ─── FastMCP Server Definition ───────────────────────────────────────────────
 
 mcp = FastMCP("asterisk-core-banking")
+
+
+@mcp.tool()
+def resolve_entity(entity_id: str) -> Dict[str, Any]:
+    """Strictly verify whether a transaction, account, customer, or document ID exists in the Asterisk database."""
+    return resolve_entity_strict(entity_id=entity_id)
 
 
 @mcp.tool()
