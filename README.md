@@ -24,7 +24,7 @@ Asterisk guides analysts and reviewers through a continuous **4-Act visual workf
 
 ## Why No Fine-Tuning? (Neuro-Symbolic & Tool-Grounded Accuracy)
 
-In banking fraud and PMLA compliance, static fine-tuned weights suffer from stale fraud typologies, arithmetic drift, and hallucinated entity lookups (as empirically observed in our [v1 Qwen2.5-1.5B LoRA benchmark](#v1-offline-relational-pipeline--lora-benchmark-archive) below). Asterisk v2 instead adopts a **neuro-symbolic, tool-grounded architecture** powered by frontier Gemini models — `gemini-3.5-flash-lite` for sub-second triage, `gemini-4-hydrogen` / `gemini-3.8-flash` for deep multi-agent forensic & compliance orchestration, and `gemini-3.8-live` (with automatic fallback to `gemini-2.5-flash-native-audio-preview-12-2025`) for real-time bidirectional voice:
+In banking fraud and PMLA compliance, static fine-tuned weights suffer from stale fraud typologies, arithmetic drift, and hallucinated entity lookups. **Asterisk** instead adopts a **neuro-symbolic, tool-grounded architecture** powered by frontier Gemini models — `gemini-3.5-flash-lite` for sub-second triage, `gemini-4-hydrogen` / `gemini-3.8-flash` for deep multi-agent forensic & compliance orchestration, and `gemini-3.8-live` (with automatic fallback to `gemini-2.5-flash-native-audio-preview-12-2025`) for real-time bidirectional voice:
 
 1. **Deterministic Python Verification (Zero LLM Mental Math):**
    LLMs never compute ledger balances or network metrics mentally. `forensic_investigator` invokes ADK `SkillToolset` Python scripts — `verify_ledger_math.py` (exact `Decimal` arithmetic catching tampered PDF closing balances to the rupee) and `graph_centrality.py` (exact fan-out ratios, shared-device counts, and hop depth).
@@ -151,70 +151,6 @@ gcloud run deploy asterisk \
 ├── frontend/                           # React + Vite 4-Act UI, Obsidian Canvas, AudioWorklet Voice
 ├── tests/test_skills_and_math.py       # Pytest suite (skills, Decimal math, HITL, zero-fabrication)
 ├── assets/
-│   ├── command_center_graph.png        # Act 4 Obsidian Threat Graph & Split Command Center screenshot
-│   ├── evidence_brain_graph.png        # v1 Global Obsidian Evidence Brain Graph screenshot
-│   └── transaction_focus_graph.png     # v1 Focused TXN_0000255 investigation view
-├── accounts.csv / customers.csv / transactions.csv  # Synthetic core banking relational tables
-└── [v1 Pipeline & LoRA scripts]        # asterisk_pipeline.py, generate_evidence_graph.py, fine_tune_*.py
+│   └── command_center_graph.png        # Act 4 Obsidian Threat Graph & Split Command Center screenshot
+└── accounts.csv / customers.csv / transactions.csv  # Synthetic core banking relational tables
 ```
-
----
-
-## v1 Offline Relational Pipeline & LoRA Benchmark Archive
-
-Prior to the Google ADK & Gemini Live v2 Command Center, **Asterisk v1** was built as an offline 6-stage relational fraud pipeline, Obsidian Evidence Brain generator, and `Qwen2.5-1.5B-Instruct` LoRA fine-tuning study. All v1 scripts, datasets, and empirical benchmarks are preserved below for full reproducibility.
-
-### v1 Six-Stage Offline Pipeline (`asterisk_pipeline.py`)
-
-1. **Relational Data Wrangler:** Ingests faulty multi-table CSVs (`transactions.csv`, `accounts.csv`, `customers.csv`), cleans mixed Indian Rupee strings (e.g., `INR 6,2146.26`), standardizes timestamps into ISO-8601 UTC, deduplicates primary keys, and imputes orphan foreign keys.
-2. **Feature Engineering:** Computes 25+ domain features including 24h velocity bursts, account balance deficits, cross-border indicators, device fingerprints, and merchant risk tiers.
-3. **Prompt-Injection Firewall:** Multi-pattern regex defense redacting adversarial payloads to `[REDACTED_ADVERSARIAL_INJECTION]` with institutional risk score 100 (confidence `0.98`).
-4. **Hybrid SLM Routing:** High-precision heuristics resolve clear cases (~76.4% coverage), routing borderline transactions (risk score 21–59) to local `Qwen2.5-1.5B-Instruct`.
-5. **Strict JSON Schema Validation:** Exports 1,000 predictions to `asterisk_results.json` adhering to the 4-key schema (`transaction_id`, `is_fraud`, `confidence`, `justification`).
-6. **Evidence Brain / Investigation Graph:** Exports an Obsidian-compatible vault (`evidence_brain/`) mapping Customers → Accounts → Transactions → Risk Signals.
-
-### v1 Obsidian Evidence Brain Vault (`generate_evidence_graph.py`)
-
-![Obsidian Evidence Brain Graph](assets/evidence_brain_graph.png)
-
-```text
-evidence_brain/
-├── Dashboard.md               # Starting investigation dashboard
-├── Customers/                 # Notes for all 124 customers + unlinked profile
-├── Accounts/                  # Notes for all 178 accounts + 8 orphan references
-├── Transactions/              # Notes for all 240 high-risk/fraud transactions
-├── Risk Signals/              # Reusable notes for all 12 observed risk signals
-├── Reports/                   # Overview, high-risk ranking, injection audit, risk summaries
-└── .obsidian/                 # Minimal standard graph and view configuration
-```
-
-**Vault Walkthrough:**
-1. Run `python3 asterisk_pipeline.py` and `python3 generate_evidence_graph.py`.
-2. Open `evidence_brain/` in Obsidian via **Open folder as vault** → open `Dashboard.md` → `Reports/High Risk Transactions.md`.
-3. Inspect `TXN_0000974` (`Confidence: 0.97`): `[[CUST_00096]]` → `[[ACC_000141]]` → `[[TXN_0000974]]` → `[[High Transaction Amount]]` & `[[Elevated Merchant Category Risk]]`.
-
-### Focused Case Study: `TXN_0000255`
-
-![Focused Transaction Investigation Graph](assets/transaction_focus_graph.png)
-
-- **Target Entity:** `TXN_0000255` (Verdict: Fraud, Confidence: `0.70`) — Nominal `INR 25.00` at Local Kirana Store.
-- **Linked Entities:** Account `[[ACC_000099]]`, Customer `[[CUST_00071]]`.
-- **Connected Risk Signals:** `[[Unrecognized New Device]]` + `[[Cross-Border Transaction]]`.
-- **Rationale:** A ₹25 domestic grocery charge bypasses simple amount thresholds, but the 2-hop graph immediately reveals a cross-border card-testing / micro-probing attack from an unrecognized device.
-
-### Important Notice on v1 Weak-Label Provenance
-
-The raw relational CSVs (`transactions.csv`, `accounts.csv`, `customers.csv`) contain no ground-truth `is_fraud` label column. All v1 fine-tuning datasets (`data/train_weak_labels.jsonl`, `asterisk_sft_dataset.jsonl`) use **weak labels** generated programmatically from domain heuristics. Reported v1 evaluation metrics measure agreement with these weak labels and JSON schema compliance rather than verified bank fraud ground truth, and the `76.4%` figure (`764 / 1,000`) represents **Heuristic Decision Coverage**.
-
-### v1 Measured Performance & `Qwen2.5-1.5B-Instruct` LoRA Empirical Benchmark
-
-- **Heuristic Rule Coverage:** `764 / 1,000` resolved deterministically (`76.4%`), `236 / 1,000` borderline (`23.6%`).
-- **Controlled Adversarial Firewall Suite (`test_adversarial_firewall.py`):** `10 / 10` (`100.0%`) detected, sanitized, and classified as fraud (`0.98` confidence); `0 / 10` missed.
-- **LoRA Configuration (`fine_tune_actual.py`):** `Qwen2.5-1.5B-Instruct` (1.54B params), LoRA `r=16`, `alpha=32`, `dropout=0.05`, `lr=2e-4` targeting `q_proj`, `k_proj`, `v_proj`, `o_proj`; training loss `2.6208 → 1.5124`, validation loss `1.5899`, adapter saved to `models/asterisk-lora/adapter_model.safetensors` (`16.65 MB`).
-
-| Model Variant (Held-Out Test Split, `seed=42`) | Accuracy | Precision | Recall | F1 Score | JSON Validity |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Base `Qwen2.5-1.5B-Instruct`** | `80.0%` | `0.8000` | `1.0000` | `0.8889` | `100.0%` |
-| **LoRA Fine-Tuned (`r=16, alpha=32`)** | `40.0%` | `1.0000` *(Zero FP)* | `0.2500` | `0.4000` | `100.0%` |
-
-*This empirical recall drop under small-sample LoRA fine-tuning directly motivated Asterisk v2's neuro-symbolic Google ADK architecture: deterministic Python skill verification + strict MCP database grounding + Model Armor pre-inference guardrails.*
